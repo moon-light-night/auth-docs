@@ -1,0 +1,8 @@
+services:
+  auth-docs:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: auth-docs
+    ports:
+      - "3000:80"

@@ -1,0 +1,491 @@
+openapi: 3.0.3
+info:
+  title: Auth Service API
+  description: |
+    REST API сервиса регистрации и авторизации пользователей.
+    Базовая роль доступа к защищённым endpoints: user.
+  version: 1.0.0
+  contact:
+    name: Auth Service docs
+
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+  - url: http://localhost:8080/v1
+    description: Local development
+
+tags:
+  - name: Auth
+    description: Регистрация, вход, токены
+  - name: Users
+    description: Профиль пользователя
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация пользователя
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Пользователь создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/EmailAlreadyExists'
+
+  /auth/email/confirm:
+    post:
+      tags: [Auth]
+      summary: Подтверждение email
+      operationId: confirmEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: Email подтверждён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailConfirmResponse'
+        '400':
+          $ref: '#/components/responses/TokenError'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход в систему
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешный вход
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPairResponse'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/AccountForbidden'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновление access token
+      description: Требуется роль user.
+      operationId: refresh
+      x-required-role: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Новый access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessTokenResponse'
+        '401':
+          $ref: '#/components/responses/RefreshTokenError'
+        '403':
+          $ref: '#/components/responses/AccountBlocked'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход из системы
+      description: Требуется роль user.
+      operationId: logout
+      x-required-role: user
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: Сессия завершена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/password-reset/request:
+    post:
+      tags: [Auth]
+      summary: Запрос восстановления пароля
+      operationId: passwordResetRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '200':
+          description: Нейтральный ответ (email не раскрывается)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/password-reset/confirm:
+    post:
+      tags: [Auth]
+      summary: Подтверждение смены пароля
+      operationId: passwordResetConfirm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirmRequest'
+      responses:
+        '200':
+          description: Пароль изменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/responses/PasswordResetConfirmError'
+
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Профиль текущего пользователя
+      description: Требуется роль user.
+      operationId: getCurrentUser
+      x-required-role: user
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Данные пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountForbidden'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token (15 минут)
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          pattern: '^(?=.*[A-Za-z])(?=.*\d).+$'
+          example: Secret123
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    TokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: Одноразовый token из email-ссылки
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+
+    PasswordResetConfirmRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+          format: password
+          minLength: 8
+          pattern: '^(?=.*[A-Za-z])(?=.*\d).+$'
+
+    UserStatus:
+      type: string
+      enum: [email_pending, active, blocked]
+
+    UserPublic:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        status:
+          $ref: '#/components/schemas/UserStatus'
+
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        created_at:
+          type: string
+          format: date-time
+
+    RegisterResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserPublic'
+        message:
+          type: string
+
+    EmailConfirmResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        user:
+          $ref: '#/components/schemas/UserPublic'
+
+    TokenPairResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          description: Секунды до истечения access token
+          example: 900
+
+    AccessTokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 900
+
+    MessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+
+    ErrorBody:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+
+  responses:
+    ValidationError:
+      description: Ошибка валидации
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Невалидные входные данные
+
+    EmailAlreadyExists:
+      description: Email уже используется
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: EMAIL_ALREADY_EXISTS
+              message: Email уже используется
+
+    InvalidCredentials:
+      description: Неверный email или пароль
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: INVALID_CREDENTIALS
+              message: Неверный email или пароль
+
+    Unauthorized:
+      description: Не авторизован
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: UNAUTHORIZED
+              message: Требуется авторизация
+
+    AccountForbidden:
+      description: Доступ запрещён (статус аккаунта)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          examples:
+            emailNotConfirmed:
+              value:
+                error:
+                  code: EMAIL_NOT_CONFIRMED
+                  message: Подтвердите email
+            accountBlocked:
+              value:
+                error:
+                  code: ACCOUNT_BLOCKED
+                  message: Аккаунт заблокирован
+
+    TokenError:
+      description: Ошибка одноразового token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+
+    RefreshTokenError:
+      description: Ошибка refresh token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          examples:
+            expired:
+              value:
+                error:
+                  code: REFRESH_TOKEN_EXPIRED
+                  message: Refresh token истёк
+            revoked:
+              value:
+                error:
+                  code: REFRESH_TOKEN_REVOKED
+                  message: Refresh token отозван
+            invalid:
+              value:
+                error:
+                  code: REFRESH_TOKEN_INVALID
+                  message: Refresh token не найден
+
+    AccountBlocked:
+      description: Доступ запрещён для заблокированного пользователя
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          example:
+            error:
+              code: ACCOUNT_BLOCKED
+              message: Аккаунт заблокирован
+
+    PasswordResetConfirmError:
+      description: Ошибка подтверждения смены пароля
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+          examples:
+            validation:
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Пароль не соответствует правилам безопасности
+            expired:
+              value:
+                error:
+                  code: TOKEN_EXPIRED
+                  message: Token истёк
+            alreadyUsed:
+              value:
+                error:
+                  code: TOKEN_ALREADY_USED
+                  message: Token уже использован
+            invalid:
+              value:
+                error:
+                  code: TOKEN_INVALID
+                  message: Token не найден

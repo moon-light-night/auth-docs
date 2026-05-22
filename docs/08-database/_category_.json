@@ -1,0 +1,8 @@
+{
+  "label": "8. База данных",
+  "position": 9,
+  "link": {
+    "type": "generated-index",
+    "description": "Модель данных и SQL DDL."
+  }
+}
